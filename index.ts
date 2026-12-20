@@ -10,7 +10,7 @@ import { registerFindTool } from "./src/find.js";
 import { registerBashRendererTool } from "./src/bash-renderer.js";
 import { withRawArgumentGuard } from "./src/raw-argument-guard.js";
 import { isNestedToolEvent, withCodemodeIntegration } from "./src/codemode-integration.js";
-import { resolveShellPath } from "./src/hashline-settings.js";
+import { resolveBashRegisterTool, resolveShellPath } from "./src/hashline-settings.js";
 import { ServedLines, recordServedFromResult } from "./src/served-lines.js";
 import { resolveToCwd } from "./src/path-utils.js";
 import { filterBashOutput } from "./src/rtk/bash-filter.js";
@@ -211,7 +211,7 @@ export default function piHashlineReadmapExtension(pi: ExtensionAPI): void {
   registerWriteTool(pi, { onFileAnchored: noteRead });
   registerLsTool(pi);
   registerFindTool(pi);
-  registerBashRendererTool(pi, { cwd: process.cwd(), shellPath: resolveShellPath() });
+  if (resolveBashRegisterTool()) registerBashRendererTool(pi, { cwd: process.cwd(), shellPath: resolveShellPath() });
   registerContextHygieneDebugTool(pi);
   pi.on("tool_call", (event: any) => {
     // Calls issued by codemode scripts (parentToolCallId set) are programmatic loops, not the

@@ -10,7 +10,7 @@ export interface HashlineJsonSettings {
   gdscript?: { enabled?: boolean };
   edit?: { diffDisplay?: "collapsed" | "expanded" };
   display?: { previewLines?: number };
-  bash?: { shellPath?: string };
+  bash?: { shellPath?: string; registerTool?: boolean };
 }
 export interface HashlineSettingsWarning { source: string; message: string; path?: string }
 export interface HashlineSettingsResult { settings: HashlineJsonSettings; warnings: HashlineSettingsWarning[] }
@@ -218,6 +218,8 @@ function validateSettings(raw: unknown, source: string, rawText: string): Hashli
       if (typeof raw.bash.shellPath === "string" && raw.bash.shellPath.trim().length > 0) bash.shellPath = raw.bash.shellPath;
       else warnings.push(invalid(source, "bash.shellPath"));
     }
+    const registerTool = readBoolean(raw.bash, "registerTool", "bash.registerTool", source, warnings);
+    if (registerTool !== undefined) bash.registerTool = registerTool;
     if (Object.keys(bash).length > 0) settings.bash = bash;
   }
   if (isRecord(raw.display)) {
@@ -303,4 +305,12 @@ export function resolveShellPath(env: NodeJS.ProcessEnv = process.env): string |
   const json = resolveHashlineJsonSettings().settings.bash?.shellPath;
   if (typeof json === "string" && json.trim().length > 0) return json;
   return readPiShellPath();
+}
+
+export function resolveBashRegisterTool(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.PI_HASHLINE_BASH_REGISTER_TOOL;
+  if (raw !== undefined) return raw.trim() !== "0";
+  const json = resolveHashlineJsonSettings().settings.bash?.registerTool;
+  if (typeof json === "boolean") return json;
+  return true;
 }
