@@ -22,7 +22,7 @@ export const EXPECTED_TOOL_DESCRIPTIONS: Record<string, string> = {
 };
 
 export const EXPECTED_SCHEMA_SHAPES: Record<string, string> = {
-      read: "6061be7a64843271e910e1af6357a2bf93e673d6ac6301573bcad560df10d06f",
+      read: "87340b5284d1162fdf84fc484b44c47ce06fad08df1254a187a9b2aa9af2ed13",
       edit: "5c1b396d70bc313131e0809a0b19cf9c5d84f7dca197a85df0b6493e05e44e45",
       grep: "6d8ed3ec5dc1c9110e8e3a422ec5798bb4b6b6b5de77a36bcaa98278ebdae646",
       find: "a44a725f23f1229e138fe754031bdfd95e1fde001e18dd1945f1e5b9a0b79322",
@@ -52,6 +52,9 @@ export const EXPECTED_PARAMETER_DESCRIPTIONS: Record<string, Record<string, stri
         "$.properties.limit": "Positive int or obvious base-10 numeric string",
         "$.properties.charOffset": "0-based char offset into one line; needs offset",
         "$.properties.charLimit": "Window chars; default 500, max 10000",
+        "$.properties.enclosingLine.anyOf[0]": "1-based line; read its enclosing function/method body",
+        "$.properties.enclosingLine.anyOf[1]": "1-based line; read its enclosing function/method body",
+        "$.properties.enclosingLine": "1-based line; read its enclosing function/method body",
       },
       edit: {
         "$.properties.errorMode": "throw default; value returns coded tool failures only",
@@ -113,7 +116,7 @@ export const EXPECTED_PARAMETER_DESCRIPTIONS: Record<string, Record<string, stri
 };
 
 export const EXPECTED_SERIALIZATION_HASHES: Record<string, string> = {
-    read: "b4613cc41733fa66518045e5eb201de983f4144e638c7ced96faea26366aa2e0",
+    read: "0f15c6cd57083c89a817c959775bd00c0a221e1197c5f1de48aa52c933947216",
     grep: "f7b1d765f7ae24b0eab525f7a86e346e9edb4fbdd8d21366d1a6b70f04cd9ca4",
     edit: "bfb7913aadaa00d01e829e3ca7326d102e37b6aa08cfdcde45c4e64966530ec8",
     find: "69dd247dd4d30741f11ca665dea16858afda370a72a7684f534a85ed9321b086",

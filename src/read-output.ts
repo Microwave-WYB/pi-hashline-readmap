@@ -26,6 +26,20 @@ export interface ReadSymbolMetadata {
   tier?: SymbolMatchTier;
 }
 
+export interface ReadEnclosingMetadata {
+  /** Requested 1-based line whose enclosing function body was looked up. */
+  line: number;
+  kind?: string;
+  name?: string;
+  /** Start line of the enclosing function body (or of the fallback window). */
+  startLine: number;
+  /** End line of the enclosing function body (or of the fallback window). */
+  endLine: number;
+  /** True when the requested line is not inside any function and nearby lines were returned. */
+  fallback: boolean;
+  fallbackReason?: "top-level" | "scan-limit";
+}
+
 export interface ReadTruncationMetadata {
   outputLines: number;
   totalLines: number;
@@ -33,6 +47,11 @@ export interface ReadTruncationMetadata {
   totalBytes: number;
 }
 
+function enclosingKindLabel(kind: string | undefined): string {
+  if (kind === "method") return "method";
+  if (kind === "arrow") return "arrow function";
+  return "function";
+}
 export interface ReadMapMetadata {
   requested: boolean;
   appended: boolean;
@@ -70,6 +89,7 @@ export interface ReadOutputInput {
   truncation?: ReadTruncationMetadata | null;
   continuation?: ReadContinuationMetadata | null;
   symbol?: ReadSymbolMetadata | null;
+  enclosing?: ReadEnclosingMetadata | null;
   map?: ReadMapMetadata;
   bundle?: ReadBundleMetadata | null;
   rehydrate?: ContextHygieneRehydrateDescriptor | null;
@@ -124,6 +144,7 @@ export interface ReadOutputResult {
     truncation: ReadTruncationMetadata | null;
     continuation: { nextOffset: number } | null;
     symbol: ReadSymbolMetadata | null;
+    enclosing?: ReadEnclosingMetadata;
     map: {
       requested: boolean;
       appended: boolean;
@@ -162,7 +183,13 @@ export function buildReadOutput(
     : null;
 
   if (truncation) {
-    if (input.symbol && input.continuation && effectiveContinuation) {
+    if (input.enclosing && !input.enclosing.fallback && effectiveContinuation) {
+      const remainingSelected = input.endLine - effectiveContinuation.nextOffset + 1;
+      const shownEnd = input.startLine + truncation.outputLines - 1;
+      const label = enclosingKindLabel(input.enclosing.kind);
+      const namePart = input.enclosing.name ? ` '${input.enclosing.name}'` : "";
+      text += `\n\n[Output truncated: showing lines ${input.startLine}-${shownEnd} of enclosing ${label}${namePart} (lines ${input.enclosing.startLine}-${input.enclosing.endLine}, ${formatSize(truncation.outputBytes)} of ${formatSize(truncation.totalBytes)}). Continue with read({ path: ${JSON.stringify(input.path)}, offset: ${effectiveContinuation.nextOffset}, limit: ${remainingSelected} }).]`;
+    } else if (input.symbol && input.continuation && effectiveContinuation) {
       const remainingSelected = input.endLine - effectiveContinuation.nextOffset + 1;
       text += `\n\n[Output truncated: showing ${truncation.outputLines} of ${input.totalLines} lines (${formatSize(truncation.outputBytes)} of ${formatSize(truncation.totalBytes)}). Continue with read({ path: ${JSON.stringify(input.path)}, offset: ${effectiveContinuation.nextOffset}, limit: ${remainingSelected} }).]`;
     } else {
@@ -193,6 +220,12 @@ export function buildReadOutput(
     text = `[Symbol: ${input.symbol.name} (${input.symbol.kind})${parentInfo}, lines ${input.symbol.startLine}-${input.symbol.endLine} of ${input.totalLines}]\n\n${text}`;
   }
 
+  if (input.enclosing && !input.enclosing.fallback) {
+    const label = enclosingKindLabel(input.enclosing.kind);
+    const namePart = input.enclosing.name ? `: ${input.enclosing.name}` : "";
+    text = `[Enclosing ${label}${namePart}, lines ${input.enclosing.startLine}-${input.enclosing.endLine} of ${input.totalLines}]\n\n${text}`;
+  }
+
   if (warnings.length) {
     text = `${warnings.map((warning) => warning.message).join("\n\n")}\n\n${text}`;
   }
@@ -211,6 +244,10 @@ export function buildReadOutput(
     },
     lines,
   };
+
+  if (input.enclosing) {
+    ptcValue.enclosing = input.enclosing;
+  }
 
   if (input.bundle) {
     ptcValue.bundle = {

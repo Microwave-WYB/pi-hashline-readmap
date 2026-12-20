@@ -25,6 +25,8 @@ export const PTC_ERROR_CODES = {
   },
   "invalid-offset": { description: "offset is not a positive integer", trigger: "non-int or value < 1" },
   "invalid-limit": { description: "limit is not a positive integer", trigger: "non-int or value < 1" },
+  "invalid-enclosing-line": { description: "enclosingLine is not a positive 1-based line number", trigger: "non-int or value < 1" },
+  "enclosing-line-past-end": { description: "enclosingLine exceeds file length", trigger: "enclosingLine > total lines" },
   "invalid-null": {
     description: "A required parameter was supplied as JSON null",
     trigger: "a schema-required parameter is present with value null after optional-null normalization",

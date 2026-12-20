@@ -147,6 +147,10 @@ Rust, C++, C headers, and Java can run parser-error validation before writing. `
 
 `read` delegates `jpg`, `jpeg`, `png`, `gif`, and `webp` to Pi's image reader and returns attachments rather than edit anchors. Supported image magic bytes are detected for extensionless or misnamed files before binary/text fallback.
 
+## Enclosing-line reads
+
+`read({ path, enclosingLine: N })` resolves the innermost brace-delimited function, method, or arrow body containing 1-based line `N` by streaming lexical scan (strings, comments, template literals, and regexes are skipped). Successful results keep the standard `range`, `lines`, anchors, and `truncation` fields and add `ptcValue.enclosing`: `{ line, kind, name?, startLine, endLine, fallback, fallbackReason? }`. `startLine`/`endLine` describe the whole enclosing body, so a truncated body still reports where it ends and offers `offset`/`limit` continuation. When the line is outside any function, `fallback` is `true` with `fallbackReason` `top-level` or `scan-limit`, the range is a ±40-line window around the line, and an `enclosing-line-fallback` warning states this in the text. `enclosingLine` is a standalone mode: conflicts with `symbol`, `strictSymbol`, `offset`, `limit`, `charOffset`/`charLimit`, `map`, or `bundle` return `invalid-params-combo`; invalid values return `invalid-enclosing-line` or `enclosing-line-past-end`.
+
 ## Composed symbol reads
 
 A symbol may combine with `limit`, `map: true`, and `bundle: "local"`; `symbol+offset` and bundle without `symbol` are invalid. Bundled output is ordered as requested symbol, local support, then full-file map. Truncated full-file text reads append a structural map automatically when available.

@@ -11,7 +11,7 @@ describe("read schema — long-line window params", () => {
   it("adds charOffset and charLimit as optional number|string params after limit", () => {
     const params = register().parameters;
     expect(Object.keys(params.properties)).toEqual([
-      "path", "offset", "limit", "charOffset", "charLimit", "symbol", "strictSymbol", "map", "bundle",
+      "path", "offset", "limit", "charOffset", "charLimit", "symbol", "strictSymbol", "map", "bundle", "enclosingLine",
     ]);
     expect(params.required).toEqual(["path"]);
     for (const key of ["charOffset", "charLimit"]) {

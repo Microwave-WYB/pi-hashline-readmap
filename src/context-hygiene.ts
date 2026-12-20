@@ -65,6 +65,7 @@ export interface ContextHygieneReadRehydrateInput {
   charOffset?: number;
   charLimit?: number;
   symbol?: string;
+  enclosingLine?: number;
   map?: true;
   bundle?: "local";
 }
@@ -253,6 +254,7 @@ export interface BuildReadRehydrateDescriptorInput {
   charOffset?: number;
   charLimit?: number;
   symbol?: string;
+  enclosingLine?: number;
   map?: boolean;
   bundle?: "local";
 }
@@ -266,6 +268,7 @@ export function buildReadRehydrateDescriptor(
   if (input.charOffset !== undefined) descriptorInput.charOffset = input.charOffset;
   if (input.charLimit !== undefined) descriptorInput.charLimit = input.charLimit;
   if (input.symbol !== undefined) descriptorInput.symbol = input.symbol;
+  if (input.enclosingLine !== undefined) descriptorInput.enclosingLine = input.enclosingLine;
   if (input.map === true) descriptorInput.map = true;
   if (input.bundle !== undefined) descriptorInput.bundle = input.bundle;
   return { tool: "read", input: descriptorInput };

@@ -13,6 +13,10 @@ export function formatReadCallText(
     return { path: rawPath, suffix: `→ symbol ${args.symbol}` };
   }
 
+  if (typeof args?.enclosingLine === "number" || (typeof args?.enclosingLine === "string" && args.enclosingLine.length > 0)) {
+    return { path: rawPath, suffix: `→ enclosing line ${args.enclosingLine}` };
+  }
+
   if (args?.map === true) {
     return { path: rawPath, suffix: "+ map" };
   }

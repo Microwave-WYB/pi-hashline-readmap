@@ -10,6 +10,7 @@ Read text files with `LINE:HASH|content` anchors usable by `edit`. Default cap: 
 - `symbol: "Name"` — read one symbol range by name, with hash anchors. Supports `ClassName.method`, Java package-relative names, and `Name@<line>` disambiguation. May combine with `limit`, `map: true`, and `bundle: "local"`; cannot combine with `offset`.
 - `bundle: "local"` — with `symbol`, also include direct same-file local support when available. May combine with `limit` and `map: true`; cannot be used without `symbol`.
 - `strictSymbol: true` — requires a non-empty `symbol`. Accepts the lookup's exact and normalized-exact tiers, including qualified, Java package-relative and `@line` selectors. It rejects missing, ambiguous, fuzzy and unmappable lookups rather than silently falling back.
+- `enclosingLine: N` — 1-based line number. Reads the innermost brace-delimited function, method, or arrow body containing that line, with hash anchors and `enclosing` metadata (`line`, `kind`, `name`, `startLine`, `endLine`, `fallback`). It stands alone: combining it with `symbol`, `strictSymbol`, `offset`, `limit`, `charOffset` / `charLimit`, `map`, or `bundle` fails with `invalid-params-combo`. Non-positive or non-integer values fail with `invalid-enclosing-line`; a line past the end of the file fails with `enclosing-line-past-end`. A function larger than the output cap is truncated like any other read and the notice names the function range with a `read({ offset, limit })` continuation. When the line is outside any function, the result is a ±40-line window around it plus an `enclosing-line-fallback` warning. Lookup is a streaming lexical scan that skips strings, comments, template literals, and regexes, so it stays fast on very large generated bundles (unlike a full structural map).
 - `errorMode: "value"` — opt into coded extension-owned failure values in codemode; host preparation/permission/abort failures may still reject. Default is `"throw"`.
 
 Empty-string `symbol` / `offset` / `limit` values and numeric or base-10 string zero (`0` / `"0"`) `offset` / `limit` values are treated as omitted placeholders before the read mode is selected. Every omission is reported in a leading `[Read params adjusted: ...]` notice and structured `params-adjusted` warning. Meaningful conflicts still fail instead of guessing: a non-empty `symbol` cannot combine with a positive `offset`, and `bundle` still requires a surviving `symbol`.
@@ -30,6 +31,7 @@ Very long single lines are truncated in the displayed output at 500 characters, 
 | `{ "symbol": "registerReadTool", "limit": 80 }` | first 80 lines of the symbol, with continuation guidance when more remain |
 | `{ "symbol": "registerReadTool", "map": true }` | symbol plus the full-file structural map |
 | `{ "symbol": "handleRequest", "limit": 80, "bundle": "local", "map": true }` | capped symbol, direct local support, then full-file map |
+| `{ "enclosingLine": 400123 }` | the innermost function/method body containing line 400123, or a ±40-line window when that line is top-level |
 
 ## Symbol resolution
 

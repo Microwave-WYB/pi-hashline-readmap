@@ -14,8 +14,9 @@ import { getOrGenerateMap } from "./map-cache.js";
 import { formatFileMapWithBudget } from "./readmap/formatter.js";
 import { findSymbol, type SymbolMatch, type SymbolMatchTier } from "./readmap/symbol-lookup.js";
 import { formatAmbiguous, formatNotFound, summarizeAmbiguity } from "./readmap/symbol-error-format.js";
-import { buildReadOutput, buildReadSourceOutput, buildReadWindowOutput } from "./read-output.js";
+import { buildReadOutput, buildReadSourceOutput, buildReadWindowOutput, type ReadEnclosingMetadata } from "./read-output.js";
 import { parseWindowParams } from "./read-window.js";
+import { findEnclosingFunction } from "./enclosing-line.js";
 import { buildReadRehydrateDescriptor } from "./context-hygiene.js";
 import { buildLocalBundle } from "./read-local-bundle.js";
 import { coerceObviousBase10Int } from "./coerce-obvious-int.js";
@@ -50,7 +51,13 @@ interface ReadParams {
 	strictSymbol?: boolean;
 	map?: boolean;
 	bundle?: "local";
+	enclosingLine?: number | string;
 }
+
+/** Lines shown before/after the requested line when it is not inside a function body. */
+const ENCLOSING_FALLBACK_LINES = 40;
+
+const ENCLOSING_LINE_DESCRIPTION = "1-based line; read its enclosing function/method body";
 
 interface ReadToolOptions {
 	onSuccessfulRead?: (absolutePath: string) => void;
@@ -138,6 +145,12 @@ const READ_PARAMETERS = Type.Object({
 		StringEnum(["local"] as const, {
 			description: "local; requires symbol; valid with limit and map",
 		}),
+	),
+	enclosingLine: Type.Optional(
+		Type.Union([
+			Type.Number({ description: ENCLOSING_LINE_DESCRIPTION }),
+			Type.String({ description: ENCLOSING_LINE_DESCRIPTION }),
+		], { description: ENCLOSING_LINE_DESCRIPTION }),
 	),
 });
 
@@ -302,6 +315,39 @@ export function registerReadTool(pi: ExtensionAPI, options: ReadToolOptions = {}
 			}
 			paramAdjustments.push(...windowParams.adjustments);
 			const charWindow = windowParams.window;
+			const rawEnclosingLine = rawParams.enclosingLine === "" ? undefined : rawParams.enclosingLine;
+			if (rawParams.enclosingLine === "") paramAdjustments.push("ignored empty enclosingLine");
+			const enclosingLine = coerceObviousBase10Int(rawEnclosingLine, "enclosingLine");
+			if (!enclosingLine.ok) {
+				return finish({
+					content: [{ type: "text", text: enclosingLine.message }],
+					isError: true,
+					details: {
+						ptcValue: {
+							tool: "read",
+							ok: false,
+							path: rawParams.path,
+							error: buildPtcError("invalid-enclosing-line", enclosingLine.message),
+						},
+					},
+				});
+			}
+			if (enclosingLine.value !== undefined && enclosingLine.value < 1) {
+				const message = `Invalid enclosingLine: expected a positive 1-indexed line number, received ${enclosingLine.value}.`;
+				return finish({
+					content: [{ type: "text", text: message }],
+					isError: true,
+					details: {
+						ptcValue: {
+							tool: "read",
+							ok: false,
+							path: rawParams.path,
+							error: buildPtcError("invalid-enclosing-line", message),
+						},
+					},
+				});
+			}
+			const enclosingLineValue = enclosingLine.value;
 			let symbolValue = rawParams.symbol;
 			const invalidSymbolType = rawParams.symbol !== undefined && typeof rawParams.symbol !== "string";
 			if (typeof rawParams.symbol === "string") {
@@ -319,6 +365,7 @@ export function registerReadTool(pi: ExtensionAPI, options: ReadToolOptions = {}
 				offset: offsetValue,
 				limit: limitValue,
 				symbol: symbolValue,
+				enclosingLine: enclosingLineValue,
 			};
 
 			if (invalidSymbolType) {
@@ -356,6 +403,32 @@ export function registerReadTool(pi: ExtensionAPI, options: ReadToolOptions = {}
 			});
 			if (p.strictSymbol && !p.symbol) {
 				return strictFailure("invalid-params-combo", "strictSymbol requires a non-empty symbol.");
+			}
+			if (p.enclosingLine !== undefined) {
+				const conflicting = [
+					p.symbol ? "symbol" : undefined,
+					p.strictSymbol ? "strictSymbol" : undefined,
+					p.offset !== undefined ? "offset" : undefined,
+					p.limit !== undefined ? "limit" : undefined,
+					charWindow ? "charOffset/charLimit" : undefined,
+					p.map ? "map" : undefined,
+					p.bundle ? "bundle" : undefined,
+				].filter((name): name is string => Boolean(name));
+				if (conflicting.length > 0) {
+					const message = `Cannot combine enclosingLine with ${conflicting.join(", ")}. Use read({ path, enclosingLine: N }) on its own.`;
+					return finish({
+						content: [{ type: "text", text: message }],
+						isError: true,
+						details: {
+							ptcValue: {
+								tool: "read",
+								ok: false,
+								path: rawParams.path,
+								error: buildPtcError("invalid-params-combo", message),
+							},
+						},
+					});
+				}
 			}
 
 			throwIfAborted(signal);
@@ -579,6 +652,55 @@ export function registerReadTool(pi: ExtensionAPI, options: ReadToolOptions = {}
 					details: { ptcValue: windowOutput.ptcValue, contextHygiene: windowOutput.contextHygiene },
 				});
 			}
+			let enclosingMetadata: ReadEnclosingMetadata | undefined;
+			if (p.enclosingLine !== undefined) {
+				const line = p.enclosingLine;
+				if (line > total) {
+					const message = `[enclosingLine ${line} is past end of file (${total} lines)]`;
+					return finish({
+						content: [{ type: "text", text: message }],
+						isError: true,
+						details: {
+							ptcValue: {
+								tool: "read",
+								ok: false,
+								path: rawParams.path,
+								error: buildPtcError("enclosing-line-past-end", message),
+							},
+						},
+					});
+				}
+				const lookup = findEnclosingFunction(allLines, line);
+				if (lookup.found) {
+					startLine = Math.max(1, lookup.range.startLine);
+					const enclosingEnd = Math.min(total, lookup.range.endLine);
+					endIdx = enclosingEnd;
+					enclosingMetadata = {
+						line,
+						kind: lookup.range.kind,
+						...(lookup.range.name !== undefined ? { name: lookup.range.name } : {}),
+						startLine,
+						endLine: enclosingEnd,
+						fallback: false,
+					};
+				} else {
+					const windowStart = Math.max(1, line - ENCLOSING_FALLBACK_LINES);
+					const windowEnd = Math.min(total, line + ENCLOSING_FALLBACK_LINES);
+					startLine = windowStart;
+					endIdx = windowEnd;
+					enclosingMetadata = {
+						line,
+						startLine: windowStart,
+						endLine: windowEnd,
+						fallback: true,
+						fallbackReason: lookup.reason,
+					};
+					const notice = lookup.reason === "scan-limit"
+						? `[Line ${line} is past the enclosingLine scan limit; showing lines ${windowStart}-${windowEnd} around it.]`
+						: `[Line ${line} is not inside any function body; showing lines ${windowStart}-${windowEnd} around it.]`;
+					structuredWarnings.push(buildPtcWarning("enclosing-line-fallback", notice));
+				}
+			}
 			let symbolMatch: SymbolMatch | undefined;
 			let symbolMatchTier: SymbolMatchTier | undefined;
 			let symbolFileMap: Awaited<ReturnType<typeof getOrGenerateMap>> | null = null;
@@ -762,7 +884,7 @@ export function registerReadTool(pi: ExtensionAPI, options: ReadToolOptions = {}
 			// Append structural map: on-demand or automatic for an actually truncated full-file read.
 			const shouldAppendMap =
 				!!p.map ||
-				(!!truncation && !p.offset && !symbolMatch && (!p.limit || !!p.symbol));
+				(!!truncation && !p.offset && !symbolMatch && p.enclosingLine === undefined && (!p.limit || !!p.symbol));
 			let appendedMap = false;
 			let mapText: string | null = null;
 			if (shouldAppendMap) {
@@ -796,6 +918,12 @@ export function registerReadTool(pi: ExtensionAPI, options: ReadToolOptions = {}
 							: Math.min(p.limit, symbolEndLine - endIdx),
 					}
 				: null;
+			const enclosingContinuation = enclosingMetadata && !enclosingMetadata.fallback && truncation
+				? {
+						nextOffset: startLine + truncation.outputLines,
+						limit: endIdx - (startLine + truncation.outputLines) + 1,
+					}
+				: null;
 			const readOutput = buildReadOutput({
 					path: absolutePath,
 					startLine,
@@ -805,8 +933,8 @@ export function registerReadTool(pi: ExtensionAPI, options: ReadToolOptions = {}
 					warnings: structuredWarnings,
 					// Deprecated compatibility projection; sourceOutput remains authoritative.
 					truncation,
-					continuation: symbolContinuation ?? (
-						!truncation && !symbolMatch && endIdx < total
+					continuation: enclosingContinuation ?? symbolContinuation ?? (
+						!truncation && !symbolMatch && !enclosingMetadata && endIdx < total
 							? { nextOffset: endIdx + 1 }
 							: null
 					),
@@ -826,12 +954,14 @@ export function registerReadTool(pi: ExtensionAPI, options: ReadToolOptions = {}
 						appended: appendedMap,
 						text: mapText,
 					},
+					...(enclosingMetadata ? { enclosing: enclosingMetadata } : {}),
 					...(bundleMetadata ? { bundle: bundleMetadata } : {}),
 					rehydrate: buildReadRehydrateDescriptor({
 						path: p.path,
 						offset: p.offset,
 						limit: p.limit,
 						symbol: p.symbol,
+						enclosingLine: p.enclosingLine,
 						map: p.map,
 						bundle: p.bundle,
 					}),
